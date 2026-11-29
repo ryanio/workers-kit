@@ -334,6 +334,12 @@ describe("ignoreSpans under Sentry 11", () => {
 });
 
 describe("sentryReportUri and sentryConnectSource", () => {
+  it("is undefined, not a throw, for a DSN whose key is not valid percent-encoding", () => {
+    const bad = "https://%E0%A4%A@o1.ingest.sentry.io/1";
+    expect(sentryReportUri(bad)).toBeUndefined();
+    expect(sentryConnectSource(bad)).toBeUndefined();
+  });
+
   it("builds the security endpoint and origin for US, EU and self-hosted DSNs", () => {
     const us = "https://abc123@o42.ingest.us.sentry.io/4507";
     expect(sentryReportUri(us)).toBe(

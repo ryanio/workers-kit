@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.39.0 (2026-11-29)
+
+Hardening from a security review. Three of these refuse input that used to pass.
+
+- `createAccessVerifier` and `verifyAccessToken` count a key's freshness from the last certs fetch that gave keys. It was counted from the last attempt, so each failed fetch renewed the trust in the keys already held for another `ttlMs`, without limit and without a retry in that hour. A failed fetch is now retried at most once per `refreshMs`, and `maxStaleMs` (default 24 hours after the last good fetch) is where held keys stop being used and tokens answer `unavailable`.
+- `contentSecurityPolicy` throws a `TypeError` for a source or `reportUri` holding a `;` or a `,`, for a directive name that is not one, and for a `nonce` that is not base64 text. Each ended its directive and wrote the next, so a tenant's domain placed in `frame-ancestors` could add a `script-src`. A source string holding several sources, space separated, is split into them.
+- `checkMessage`, and so every mailer, throws a permanent `MailError` (`E_HEADER_NOT_ALLOWED`) for a line break in the subject, an address or its display name, an extra header's name or value, `listUnsubscribeUrl` or an attachment's file name.
+- `pageHead` reads `path` as a path under the site, so `//other.example/x` no longer makes `og:url` and the canonical name another origin.
+- `fetchJson` answers a 3xx as it is for a request that carries a `cookie` or `proxy-authorization` header, as it already did for `authorization`.
+- A negative `retry_after` from an upstream, or a negative or NaN `retryAfterMs`, is read as no wait. It reached `setTimeout` and threw a `RangeError` in place of the `HttpError`.
+- `ResponseInvalid` and `ResponseTooLarge` no longer throw from their own constructor for a URL that does not parse.
+- `sentryReportUri` and `sentryConnectSource` return undefined for a DSN whose key is not valid percent-encoding. They threw.
+- `localTime` writes only the known kinds and weekdays into its attributes.
+
 ## 0.38.2 (2026-11-28)
 
 - `auditSite` retries a 5xx or failed request once after `retryDelayMs` (2 seconds) before reporting it, and sends 4 requests at a time instead of 8. A full run against a busy site reported pages as broken that answered 200 a moment later.

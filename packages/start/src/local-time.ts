@@ -67,11 +67,18 @@ export function localTime(
 ): string {
   const ms = toMillis(value);
   if (ms === null) return "";
+  // The result is markup, so only the known words reach an attribute: a kind
+  // or weekday read from a query string cannot write one of its own.
+  const safeKind = KINDS.includes(kind) ? kind : "date";
+  const weekday =
+    options.weekday === "short" || options.weekday === "long"
+      ? options.weekday
+      : undefined;
   const marks =
     (options.order === "mdy" ? ' data-order="mdy"' : "") +
     (options.month === "long" ? ' data-month="long"' : "") +
-    (options.weekday ? ` data-weekday="${options.weekday}"` : "");
-  return `<time datetime="${new Date(ms).toISOString()}" data-local="${kind}"${marks}>${text(ms, kind, "UTC", options)}</time>`;
+    (weekday ? ` data-weekday="${weekday}"` : "");
+  return `<time datetime="${new Date(ms).toISOString()}" data-local="${safeKind}"${marks}>${text(ms, safeKind, "UTC", { ...options, weekday })}</time>`;
 }
 
 interface TimeElement {

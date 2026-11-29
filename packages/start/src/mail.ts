@@ -77,7 +77,32 @@ function errorCode(err: unknown): string | undefined {
   return /\bE_[A-Z_]+\b/.exec(message)?.[0];
 }
 
-/** Throws unless the message has recipients, a subject and both bodies. */
+const LINE_BREAK = /[\r\n]/;
+/** RFC 5322 field name: printable ASCII without the colon. */
+const HEADER_NAME = /^[!-9;-~]+$/;
+
+/** Refused the way Email Sending refuses a header it will not carry, so `permanent` is true. */
+function headerError(what: string): MailError {
+  return new MailError(
+    `${what} holds a line break or a character a mail header cannot carry.`,
+    "E_HEADER_NOT_ALLOWED",
+  );
+}
+
+function addressParts(address: MailAddress): string[] {
+  return typeof address === "string"
+    ? [address]
+    : [address.email, address.name ?? ""];
+}
+
+/**
+ * Throws unless the message has recipients, a subject and both bodies, and
+ * unless everything that ends up in a mail header is one line: the subject,
+ * the addresses and their names, the extra headers, the unsubscribe URL and
+ * attachment file names. A line break in any of them (a subject built from a
+ * form field, say) would start a header of the sender's choosing, such as a
+ * `Bcc`.
+ */
 export function checkMessage(message: MailMessage): void {
   const to = Array.isArray(message.to) ? message.to : [message.to];
   if (to.length === 0 || to.some((t) => !t.trim()))
@@ -86,6 +111,25 @@ export function checkMessage(message: MailMessage): void {
     throw new MailError("A message needs a subject.");
   if (!message.text.trim() || !message.html.trim())
     throw new MailError("A message needs both a text and an HTML body.");
+  if (LINE_BREAK.test(message.subject)) throw headerError("The subject");
+  const addresses = [
+    ...to,
+    ...addressParts(message.from),
+    ...(message.replyTo ? addressParts(message.replyTo) : []),
+  ];
+  if (addresses.some((a) => LINE_BREAK.test(a)))
+    throw headerError("An address");
+  for (const [name, value] of Object.entries(message.headers ?? {})) {
+    if (!HEADER_NAME.test(name) || LINE_BREAK.test(value))
+      throw headerError(`The ${JSON.stringify(name)} header`);
+  }
+  if (
+    message.listUnsubscribeUrl !== undefined &&
+    /[\s<>]/.test(message.listUnsubscribeUrl)
+  )
+    throw headerError("The unsubscribe URL");
+  if (message.attachments?.some((a) => LINE_BREAK.test(a.filename)))
+    throw headerError("An attachment's file name");
 }
 
 function headersFor(message: MailMessage): Record<string, string> {

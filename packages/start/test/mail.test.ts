@@ -34,6 +34,46 @@ describe("checks every mailer applies", () => {
     expect(await mail.send(message)).toEqual({ id: "test-1" });
     expect(mail.sent).toEqual([message]);
   });
+
+  it("refuses a line break anywhere that becomes a mail header, as a permanent failure", async () => {
+    const mail = recordingMailer();
+    for (const bad of [
+      { ...message, subject: "Hello\r\nBcc: thief@evil.test" },
+      { ...message, to: ["a@example.com\nBcc: thief@evil.test"] },
+      {
+        ...message,
+        from: { email: "a@example.com", name: "A\nBcc: x@evil.test" },
+      },
+      { ...message, replyTo: "a@example.com\r\nBcc: thief@evil.test" },
+      {
+        ...message,
+        headers: { "In-Reply-To": "<1@a>\r\nBcc: thief@evil.test" },
+      },
+      { ...message, headers: { "X-A: b\r\nBcc": "thief@evil.test" } },
+      {
+        ...message,
+        listUnsubscribeUrl: "https://a.test/u>\r\nBcc: x@evil.test",
+      },
+      {
+        ...message,
+        attachments: [
+          { filename: 'a.txt"\r\nBcc: x@evil.test', content: "YQ==" },
+        ],
+      },
+    ]) {
+      const error = await mail.send(bad).catch((e: unknown) => e);
+      expect(error).toBeInstanceOf(MailError);
+      expect((error as MailError).permanent).toBe(true);
+    }
+    expect(mail.sent).toEqual([]);
+    const fine = {
+      ...message,
+      headers: { "In-Reply-To": "<1@a.test>" },
+      listUnsubscribeUrl: "https://a.test/u?t=1",
+    };
+    await mail.send(fine);
+    expect(mail.sent).toEqual([fine]);
+  });
 });
 
 describe("cloudflareMailer", () => {

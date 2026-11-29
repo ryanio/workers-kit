@@ -31,6 +31,14 @@ describe("localTime", () => {
     );
     expect(localTime("not a date")).toBe("");
   });
+
+  it("writes only the known kinds and weekdays into its attributes", () => {
+    const kind = '"><script>alert(1)</script>' as "date";
+    const weekday = '" onclick="alert(1)' as "short";
+    expect(localTime(late, kind, { weekday })).toBe(
+      `<time datetime="${late}" data-local="date">21 Nov 2026</time>`,
+    );
+  });
 });
 
 describe("localizeTimes", () => {

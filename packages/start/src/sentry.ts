@@ -189,8 +189,14 @@ function parseDsn(dsn: string | null | undefined): ParsedDsn | undefined {
   }
   const match = /^(.*)\/([0-9]+)\/?$/.exec(url.pathname);
   if (!(url.username && match)) return undefined;
+  let key: string;
+  try {
+    key = decodeURIComponent(url.username);
+  } catch {
+    return undefined;
+  }
   return {
-    key: decodeURIComponent(url.username),
+    key,
     origin: url.origin,
     prefix: match[1] ?? "",
     projectId: match[2] ?? "",

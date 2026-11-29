@@ -255,10 +255,16 @@ export async function withRetry<T>(
       return await fn(attempt);
     } catch (err) {
       if (attempt >= attempts || signal?.aborted || !retryIf(err)) throw err;
-      const asked =
+      const hint =
         err instanceof HttpError && err.retryAfter !== undefined
           ? err.retryAfter * 1000
           : retryAfterMs?.(err);
+      // An upstream chooses this number, so a negative or NaN one is read as
+      // "no wait asked" instead of reaching the timer, which would throw.
+      const asked =
+        hint === undefined || Number.isNaN(hint)
+          ? undefined
+          : Math.max(0, hint);
       // An upstream that asks for a longer wait than the cap would only be
       // asked again too early; give up and let the caller decide.
       if (asked !== undefined && asked > capMs) throw err;
@@ -289,6 +295,8 @@ export function retryAfterSeconds(
   const at = Date.parse(value);
   return Number.isNaN(at) ? undefined : Math.max(0, (at - now) / 1000);
 }
+
+const CREDENTIAL_HEADERS = ["authorization", "proxy-authorization", "cookie"];
 
 const IDEMPOTENT = new Set(["GET", "HEAD", "OPTIONS", "PUT", "DELETE"]);
 
@@ -335,7 +343,7 @@ export class ResponseInvalid extends Error {
     readonly url: string,
     readonly issues: unknown,
   ) {
-    super(`${new URL(url).host} answered a body that does not fit the schema`);
+    super(`${hostOf(url)} answered a body that does not fit the schema`);
   }
 }
 
@@ -345,7 +353,7 @@ export class ResponseTooLarge extends Error {
     readonly url: string,
     readonly maxBytes: number,
   ) {
-    super(`${new URL(url).host} answered more than ${maxBytes} bytes`);
+    super(`${hostOf(url)} answered more than ${maxBytes} bytes`);
   }
 }
 
@@ -414,10 +422,14 @@ export async function fetchJson<T = unknown>(
       method,
       headers,
       // A redirect followed with the caller's credentials would hand them to
-      // wherever it points, so a request that carries an `authorization`
-      // header answers a 3xx as it is unless the caller chose otherwise.
+      // wherever it points, so a request that carries an `authorization`,
+      // `proxy-authorization` or `cookie` header answers a 3xx as it is unless
+      // the caller chose otherwise.
       redirect:
-        init.redirect ?? (headers.has("authorization") ? "manual" : "follow"),
+        init.redirect ??
+        (CREDENTIAL_HEADERS.some((name) => headers.has(name))
+          ? "manual"
+          : "follow"),
       body: payload ?? null,
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });

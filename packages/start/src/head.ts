@@ -175,7 +175,10 @@ export function createPageHead(site: SiteHead): {
   };
 
   const pageHead = (seo: PageSeo): HeadTags => {
-    const url = absoluteUrl(seo.path);
+    // A page path is always under the site. `//host/x` and `/\\host/x` would
+    // otherwise resolve to another origin, and a route that passes the
+    // request's own pathname would then name that origin as its canonical.
+    const url = absoluteUrl(seo.path.replace(/^[/\\]{2,}/, "/"));
     const socialTitle = seo.socialTitle ?? seo.title;
     const socialDescription = seo.socialDescription ?? seo.description;
     const imageInput = seo.image ?? site.defaultImage;

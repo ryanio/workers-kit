@@ -278,6 +278,34 @@ describe("contentSecurityPolicy", () => {
     ).toEqual(["'self'", "https://*.googletagmanager.com", "'nonce-n'"]);
   });
 
+  it("refuses a source, report URI or nonce that would write directives of its own", () => {
+    for (const bad of [
+      { directives: { "frame-ancestors": ["https://a.test; script-src *"] } },
+      {
+        directives: {
+          "img-src": { replace: ["https://a.test, default-src *"] },
+        },
+      },
+      { directives: { "img-src; script-src *": ["https://a.test"] } },
+      { reportUri: "https://r.test/; script-src *" },
+      { nonce: "abc' 'unsafe-inline" },
+    ]) {
+      expect(() => contentSecurityPolicy(bad)).toThrow(TypeError);
+    }
+  });
+
+  it("reads a source holding several, space separated, as each of them", () => {
+    expect(
+      parse(
+        contentSecurityPolicy({
+          directives: {
+            "connect-src": ["'self' https://a.test  https://b.test"],
+          },
+        }),
+      ).get("connect-src"),
+    ).toEqual(["'self'", "https://a.test", "https://b.test"]);
+  });
+
   it("adds report-uri and drops upgrade-insecure-requests when report-only", () => {
     const csp = parse(
       contentSecurityPolicy({

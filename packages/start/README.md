@@ -202,6 +202,8 @@ The site config takes `twitterSite` and `twitterCreator`, a `defaultImage` as a 
 
 `jsonLd` takes one schema.org object or an array, which becomes an `@graph`, and adds `@context` when it is missing. It comes back as `scripts`, which TanStack Router's `head()` renders. The same serializer is exported as `jsonLdScript(data)` for the root route's `scripts`. Both escape `<`, `>` and `&`, so no value can close the script tag.
 
+`path` is always read as a path under the site: `//other.example/x` becomes `/other.example/x`, so a route that passes the request's own pathname cannot be made to name another origin as its canonical. `canonical`, `image` and `alternates` still take absolute URLs.
+
 Call `pageHead` from leaf routes only. The router keeps one meta per name with the deepest route winning, so a tag a leaf leaves out falls back to its parent's, and it concatenates links, so a canonical from a layout and a leaf would appear twice.
 
 Two tags with the same name, like the light and dark `theme-color`, can't go through `head()`, because the router keeps only one. Write them straight into the root document.
@@ -333,7 +335,7 @@ Every failure is a result, never a throw:
 
 `parseAccessConfig` returns null unless it has a team domain, an audience and at least one allowed email or service token, so a missing secret refuses everyone instead of letting everyone in.
 
-`verifyAccessToken` keeps the team's keys for an hour in the isolate. A token that names a key id it has not seen (Access rotates keys) refetches the certs, at most once a minute, so made-up key ids cannot hammer the certs URL. A failed fetch keeps the keys it already has. `createAccessVerifier({ fetch, now, ttlMs, refreshMs, timeoutMs, leewaySeconds })` makes a verifier with its own cache and clock, for tests or for a custom `fetch`.
+`verifyAccessToken` keeps the team's keys for an hour in the isolate. A token that names a key id it has not seen (Access rotates keys) refetches the certs, at most once a minute, so made-up key ids cannot hammer the certs URL. A failed fetch keeps the keys it already has and is tried again at most once a minute; once the certs have failed for `maxStaleMs` (24 hours) past the last good fetch, every token answers `unavailable` until they load again, so a key the team withdrew is not trusted for as long as the certs URL is unreachable. `createAccessVerifier({ fetch, now, ttlMs, refreshMs, maxStaleMs, timeoutMs, leewaySeconds })` makes a verifier with its own cache and clock, for tests or for a custom `fetch`.
 
 Access service tokens carry no email. List their client ids in `serviceTokens` to let them in; a match returns `{ ok: true, service: clientId }`. Only a token Access issued for a service (`type: "app"`, empty `sub`, no email) counts, so a client certificate with the same name does not.
 
@@ -434,7 +436,7 @@ Sentry.init({
 
 ## Mail
 
-`workers-start/mail` sends over Cloudflare Email Sending through one `send`, and every message must carry a subject, a recipient, and both a plain text and an HTML body.
+`workers-start/mail` sends over Cloudflare Email Sending through one `send`, and every message must carry a subject, a recipient, and both a plain text and an HTML body. Everything that becomes a mail header must be one line: a line break in the subject, an address or its name, an extra header, the unsubscribe URL or an attachment's file name throws a `MailError` whose `permanent` is true, before anything is sent. A subject built from a form field cannot then add a `Bcc` of its own.
 
 ```ts
 import { cloudflareMailer } from "workers-start/mail";
@@ -548,7 +550,7 @@ const price = await fetchJson<{ usd: number }>(
 - `new HttpError(status, url, body, retryAfter, { message })` keeps the caller's own wording in place of the built message. `url` may be any string; the built message names its host when it parses as a URL, else the string itself.
 - `maxBytes` refuses a response body past that size with `ResponseTooLarge`, for upstreams the app does not trust.
 - `schema` (Zod, Valibot or anything with `safeParse`) checks the parsed body, and the call returns its output, typed: `fetchJson(url, { schema: Price })`. A body that does not fit throws `ResponseInvalid` with the schema's `issues`, and is not retried.
-- A request that carries an `authorization` header does not follow redirects (`redirect: "manual"`), so the credential never reaches wherever a 3xx points; the 3xx comes back as an `HttpError`. Pass `redirect: "follow"` to follow one anyway.
+- A request that carries an `authorization`, `proxy-authorization` or `cookie` header does not follow redirects (`redirect: "manual"`), so the credential never reaches wherever a 3xx points; the 3xx comes back as an `HttpError`. Pass `redirect: "follow"` to follow one anyway.
 - `withRetry(fn, options)` retries any async work the same way, and `transient(err)` says whether an error is worth retrying. Its `signal` stops it: a wait in progress ends at once and the last error is thrown.
 - `withTimeout(work, ms, options)` races work against a deadline and throws a `TimeoutError` (status 408, which `transient` counts as retryable) when the deadline wins. Pass a function, `(signal) => fetch(url, { signal })`, and its signal aborts at the deadline so the work stops too. `{ fallback }` resolves with that value instead of throwing, for an answer that is optional; `fallbackOnError: true` also resolves with it when the work fails. `label` names the work in the error. The timer is always cleared. A wait past 2^31 - 1 ms (about 24.8 days), where `setTimeout` would fire at once, throws a `RangeError`, as `sleep` does.
 - `sleep(ms, signal?)` waits, and rejects with the signal's reason if it aborts first. `sleepWithJitter(baseMs, jitterMs, signal?)` adds a random wait up to `jitterMs`, so callers that started together do not wake together.
@@ -628,6 +630,7 @@ app.use(async (c, next) => {
 - `directives` add sources to a directive, duplicates dropped, order kept. A directive the base lacks is taken as given. `{ replace: ["'self'", "https://cdn.example.com"] }` uses those sources instead of the base's, to narrow `img-src` below the base `https:`; presets and the nonce still add to it. `false` removes a directive, a base one included.
 - The presets are `ga4` (gtag.js and its config from `*.googletagmanager.com`, the collect beacons, and `www.google.com` for `/g/collect`, per Google's Tag Platform CSP guide), `sentry` (event ingest in the US, EU and older data regions), `cloudflareInsights` (the beacon the zone injects and where it posts) and `walletConnect` (the relay socket, the WalletConnect and AppKit APIs, and the Verify and embedded wallet frames, and the Inter font the modal loads from Google Fonts). A `*-src` directive a preset creates starts from `'self'`. `CSP_PRESETS` lists each host with what it is for.
 - `nonce` adds `'nonce-…'` to `script-src`. Generate a new one per response.
+- A source or `reportUri` holding a `;` or a `,`, a directive name that is not one, and a `nonce` that is not base64 text throw a `TypeError`: each would end the directive and start one of its own (a tenant's domain in `frame-ancestors` could add `script-src *`). A source string holding several, space separated, is read as each of them.
 - `reportUri` adds `report-uri`, such as a Sentry project's security endpoint from `sentryReportUri(dsn)`. `reportOnly` drops `upgrade-insecure-requests`, which browsers ignore in a report-only policy.
 
 ## CORS

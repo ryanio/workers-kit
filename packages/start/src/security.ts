@@ -130,6 +130,35 @@ export interface ContentSecurityPolicyOptions {
   nonce?: string;
 }
 
+const DIRECTIVE_NAME = /^[a-z][a-z0-9-]*$/i;
+const BREAKS_POLICY = /[;,]/;
+const NONCE = /^[A-Za-z0-9+/_-]+={0,2}$/;
+
+/**
+ * The sources of one directive, checked. A `;` ends a directive and a `,`
+ * ends the policy, so a source carrying either (a tenant's domain, a URL from
+ * the env) would write directives of its own, such as a `script-src` that
+ * allows anything. Whitespace only separates sources, so a string holding
+ * several is split into them.
+ */
+function checked(name: string, sources: readonly string[]): string[] {
+  if (!DIRECTIVE_NAME.test(name)) {
+    throw new TypeError(
+      `contentSecurityPolicy: ${JSON.stringify(name)} is not a directive name`,
+    );
+  }
+  const out: string[] = [];
+  for (const source of sources) {
+    if (BREAKS_POLICY.test(source)) {
+      throw new TypeError(
+        `contentSecurityPolicy: ${name} source ${JSON.stringify(source)} holds a ";" or ",", which would end the directive. Percent-encode it in a URL.`,
+      );
+    }
+    out.push(...source.split(/\s+/).filter(Boolean));
+  }
+  return out;
+}
+
 function add(
   policy: Map<string, string[]>,
   name: string,
@@ -149,6 +178,10 @@ function add(
  * creates starts from `'self'`, since naming it replaces `default-src` for
  * that kind of request. `'none'` is dropped from a list that gained other
  * sources.
+ *
+ * Throws a `TypeError` for a source or `reportUri` holding a `;` or a `,`, a
+ * directive name that is not one, and a nonce that is not base64 text: each
+ * would otherwise add directives to the policy.
  */
 export function contentSecurityPolicy(
   options: ContentSecurityPolicyOptions = {},
@@ -159,8 +192,8 @@ export function contentSecurityPolicy(
   for (const [name, sources] of Object.entries(options.directives ?? {})) {
     if (sources === false) policy.delete(name);
     else if ("replace" in sources)
-      policy.set(name, [...new Set(sources.replace)]);
-    else add(policy, name, sources, []);
+      policy.set(name, [...new Set(checked(name, sources.replace))]);
+    else add(policy, name, checked(name, sources), []);
   }
   const seedFor = (name: string) => (name.endsWith("-src") ? ["'self'"] : []);
   for (const preset of options.presets ?? []) {
@@ -169,10 +202,16 @@ export function contentSecurityPolicy(
     }
   }
   if (options.nonce) {
+    if (!NONCE.test(options.nonce)) {
+      throw new TypeError(
+        "contentSecurityPolicy: the nonce must be base64 or base64url text",
+      );
+    }
     add(policy, "script-src", [`'nonce-${options.nonce}'`], ["'self'"]);
   }
   if (options.reportOnly) policy.delete("upgrade-insecure-requests");
-  if (options.reportUri) policy.set("report-uri", [options.reportUri]);
+  if (options.reportUri)
+    policy.set("report-uri", checked("report-uri", [options.reportUri]));
 
   return [...policy]
     .map(([name, sources]) => {

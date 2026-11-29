@@ -180,6 +180,62 @@ describe("verifyAccessToken", () => {
     expect((await verify(token, team.config)).ok).toBe(true);
   });
 
+  it("retries a failed refetch once a minute instead of trusting old keys for another hour", async () => {
+    const team = await createTestAccessTeam({ now });
+    let up = true;
+    let calls = 0;
+    let t = NOW;
+    const verify = createAccessVerifier({
+      fetch: async (url) => {
+        calls++;
+        return up ? team.fetch(url) : new Response("down", { status: 502 });
+      },
+      now: () => t,
+    });
+    const token = await team.token("admin@example.com", {
+      exp: NOW / 1000 + 10 * 3600,
+    });
+    expect((await verify(token, team.config)).ok).toBe(true);
+    up = false;
+    t += 2 * 3600_000;
+    expect((await verify(token, team.config)).ok).toBe(true);
+    expect(calls).toBe(2);
+    t += 30_000;
+    await verify(token, team.config);
+    expect(calls).toBe(2);
+    t += 61_000;
+    await verify(token, team.config);
+    expect(calls).toBe(3);
+  });
+
+  it("stops trusting held keys once the certs have failed for maxStaleMs", async () => {
+    const team = await createTestAccessTeam({ now });
+    let up = true;
+    let t = NOW;
+    const verify = createAccessVerifier({
+      fetch: async (url) =>
+        up ? team.fetch(url) : new Response("down", { status: 502 }),
+      now: () => t,
+      maxStaleMs: 6 * 3600_000,
+    });
+    const token = await team.token("admin@example.com", {
+      exp: NOW / 1000 + 48 * 3600,
+    });
+    expect((await verify(token, team.config)).ok).toBe(true);
+    up = false;
+    t += 5 * 3600_000;
+    expect((await verify(token, team.config)).ok).toBe(true);
+    t += 2 * 3600_000;
+    expect(await verify(token, team.config)).toMatchObject({
+      ok: false,
+      status: 503,
+      code: "unavailable",
+    });
+    up = true;
+    t += 61_000;
+    expect((await verify(token, team.config)).ok).toBe(true);
+  });
+
   it("shares one certs fetch between concurrent checks", async () => {
     const team = await createTestAccessTeam({ now });
     let calls = 0;

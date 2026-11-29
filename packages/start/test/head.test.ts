@@ -270,6 +270,23 @@ describe("jsonLdScript escaping", () => {
   });
 });
 
+describe("a page path that names another host", () => {
+  it.each(["//evil.test/x", "///evil.test/x", "/\\evil.test/x"])(
+    "keeps %s on the site's own origin",
+    (path) => {
+      const head = pageHead({ title: "T", description: "D", path });
+      const canonical = head.links.find((l) => l.rel === "canonical")?.href;
+      const ogUrl = head.meta.find(
+        (m) => "property" in m && m.property === "og:url",
+      );
+      expect(canonical).toBe("https://example.com/evil.test/x");
+      expect(ogUrl).toMatchObject({
+        content: "https://example.com/evil.test/x",
+      });
+    },
+  );
+});
+
 describe("absoluteUrl", () => {
   it("resolves paths and passes absolute URLs through", () => {
     expect(absoluteUrl("/")).toBe("https://example.com");

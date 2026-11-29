@@ -94,6 +94,13 @@ export interface AccessVerifierOptions {
   ttlMs?: number;
   /** An unknown key id refetches at most this often. Default one minute. */
   refreshMs?: number;
+  /**
+   * How long keys stay usable after the last fetch that gave any, while later
+   * fetches fail. Default 24 hours. Past it every token answers `unavailable`
+   * until the certs load again, so a key the team has since withdrawn is not
+   * trusted for as long as the certs URL stays unreachable.
+   */
+  maxStaleMs?: number;
   /** Timeout on the certs fetch. Default 5 seconds. */
   timeoutMs?: number;
   /** Seconds of clock difference allowed on `exp` and `nbf`. Default 60. */
@@ -108,7 +115,10 @@ export type AccessVerifier = (
 type Key = Awaited<ReturnType<typeof crypto.subtle.importKey>>;
 interface KeySet {
   keys: Map<string, Key>;
-  fetchedAt: number;
+  /** When the last fetch that gave keys finished. */
+  loadedAt: number;
+  /** When the last fetch was tried, whether or not it gave keys. */
+  triedAt: number;
   /** Whether the last fetch gave keys. */
   ok: boolean;
   refreshing?: Promise<void> | undefined;
@@ -126,7 +136,8 @@ const deny = (
  * A verifier with its own key cache. Keys are cached per team for `ttlMs`; a
  * token naming a key id the cache lacks refetches at most once per
  * `refreshMs`, so a stream of made-up key ids cannot hammer the certs URL. A
- * failed or empty fetch keeps the keys already held.
+ * failed or empty fetch keeps the keys already held, retries at most once per
+ * `refreshMs`, and stops trusting them `maxStaleMs` after they were fetched.
  */
 export function createAccessVerifier(
   options: AccessVerifierOptions = {},
@@ -136,14 +147,16 @@ export function createAccessVerifier(
     now = Date.now,
     ttlMs = 60 * 60_000,
     refreshMs = 60_000,
+    maxStaleMs = 24 * 60 * 60_000,
     timeoutMs = 5_000,
     leewaySeconds = 60,
   } = options;
   const sets = new Map<string, KeySet>();
 
   async function refresh(url: string, set: KeySet): Promise<void> {
-    set.fetchedAt = now();
+    set.triedAt = now();
     set.ok = await load(url, set);
+    if (set.ok) set.loadedAt = now();
   }
 
   async function load(url: string, set: KeySet): Promise<boolean> {
@@ -184,24 +197,28 @@ export function createAccessVerifier(
     if (!set) {
       set = {
         keys: new Map(),
-        fetchedAt: Number.NEGATIVE_INFINITY,
+        loadedAt: Number.NEGATIVE_INFINITY,
+        triedAt: Number.NEGATIVE_INFINITY,
         ok: false,
       };
       sets.set(url, set);
     }
     if (set.refreshing) await set.refreshing;
-    const age = now() - set.fetchedAt;
-    if (age <= ttlMs && set.keys.has(kid)) return set.keys.get(kid) ?? null;
-    if (age > refreshMs) {
+    // Freshness counts from the last fetch that gave keys. Counting from the
+    // last attempt would let each failed fetch renew the trust in old keys.
+    if (now() - set.loadedAt <= ttlMs && set.keys.has(kid))
+      return set.keys.get(kid) ?? null;
+    if (now() - set.triedAt > refreshMs) {
       const current = set;
       current.refreshing ??= refresh(url, current).finally(() => {
         current.refreshing = undefined;
       });
       await current.refreshing;
     }
-    const found = set.keys.get(kid);
+    const expired = now() - set.loadedAt > Math.max(ttlMs, maxStaleMs);
+    const found = expired ? undefined : set.keys.get(kid);
     if (found) return found;
-    return !set.ok && set.keys.size === 0 ? "unavailable" : null;
+    return !set.ok && (expired || set.keys.size === 0) ? "unavailable" : null;
   }
 
   return async (token, config) => {

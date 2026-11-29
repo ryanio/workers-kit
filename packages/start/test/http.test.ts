@@ -448,6 +448,51 @@ describe("withTimeout", () => {
   });
 });
 
+describe("what an upstream or a caller cannot break", () => {
+  it("reads a negative retry_after as no wait, not as a timer error", async () => {
+    let calls = 0;
+    const waits: number[] = [];
+    const out = await fetchJson("https://api.test/u", {
+      fetch: async () =>
+        ++calls === 1
+          ? Response.json({ retry_after: -5 }, { status: 429 })
+          : Response.json({ ok: true }),
+      retry: {
+        sleep: async (ms) => {
+          waits.push(ms);
+        },
+      },
+    });
+    expect(out).toEqual({ ok: true });
+    expect(waits).toEqual([0]);
+  });
+
+  it("answers a redirect as it is for a request that carries a cookie", async () => {
+    const seen: (string | undefined)[] = [];
+    const fetcher = async (_url: string, init?: RequestInit) => {
+      seen.push(init?.redirect);
+      return Response.json({});
+    };
+    await fetchJson("https://api.test/u", {
+      fetch: fetcher,
+      headers: { cookie: "session=1" },
+    });
+    await fetchJson("https://api.test/u", {
+      fetch: fetcher,
+      headers: { "proxy-authorization": "Basic x" },
+    });
+    await fetchJson("https://api.test/u", { fetch: fetcher });
+    expect(seen).toEqual(["manual", "manual", "follow"]);
+  });
+
+  it("names a URL that does not parse in ResponseInvalid and ResponseTooLarge", () => {
+    expect(new ResponseInvalid("/relative", []).message).toContain("/relative");
+    expect(new ResponseTooLarge("/relative", 10).message).toContain(
+      "/relative",
+    );
+  });
+});
+
 describe("fetchJson with a schema", () => {
   const schema = {
     safeParse(value: unknown) {
