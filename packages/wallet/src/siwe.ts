@@ -46,7 +46,11 @@ export type SiweCheck = { ok: true } | { ok: false; reason: SiweFailure };
 export interface CheckSiweOptions {
   /** The host the message must name, port included if it has one. Compared ignoring case. */
   domain: string | readonly string[];
-  /** The nonce this server issued for the sign-in. Unchecked when omitted. */
+  /**
+   * The nonce this server issued for the sign-in. Unchecked when the option is left out. Given as
+   * `undefined` or an empty string (a lookup that found no nonce for this session), the check fails
+   * with `nonce` instead of being skipped.
+   */
   nonce?: string | undefined;
   /**
    * The URI, or URIs, the message may name. Compared after normalising both sides: scheme and host
@@ -62,6 +66,12 @@ export interface CheckSiweOptions {
    * the server. Default 10 minutes.
    */
   skewMs?: number | undefined;
+  /**
+   * The longest a message may be used after its Issued At, whatever Expiration Time it names (the
+   * wallet's side writes that field, not the server). A message older than this fails with
+   * `expired`. Unchecked when omitted.
+   */
+  maxAgeMs?: number | undefined;
 }
 
 /**
@@ -90,13 +100,23 @@ export function checkSiwe(
       typeof options.chainId === "number" ? [options.chainId] : options.chainId;
     if (!chains.includes(fields.chainId)) return fail("chain");
   }
-  if (options.nonce !== undefined && fields.nonce !== options.nonce)
+  // `nonce: undefined` is what a failed lookup passes. Skipping the check for it would accept
+  // any message the wallet ever signed for this domain.
+  if (
+    Object.hasOwn(options, "nonce") &&
+    (!options.nonce || fields.nonce !== options.nonce)
+  )
     return fail("nonce");
   if (fields.expirationTime && fields.expirationTime.getTime() <= now)
     return fail("expired");
   if (fields.notBefore && fields.notBefore.getTime() > now)
     return fail("not-yet-valid");
   if (fields.issuedAt.getTime() > now + skewMs) return fail("issued-in-future");
+  if (
+    options.maxAgeMs !== undefined &&
+    now - fields.issuedAt.getTime() > options.maxAgeMs
+  )
+    return fail("expired");
   return { ok: true };
 }
 

@@ -104,18 +104,18 @@ const { address, chainId } = result.fields;
 
 `verifySiwe` parses the message, runs `checkSiwe` on it, and only then checks the signature with `verifyWalletSignature`, so a message for another domain never costs an RPC call. A failure has one `reason`:
 
-| `reason`           | Meaning                                                          |
-| ------------------ | ---------------------------------------------------------------- |
-| `malformed`        | Not a well formed EIP-4361 message                               |
-| `domain`           | The domain is not one of `domain` (compared ignoring case)       |
-| `uri`              | The URI is not one of `uri` (compared after normalising)         |
-| `chain`            | The chain id is not in `chainId`                                 |
-| `nonce`            | The nonce is not `nonce`                                         |
-| `expired`          | Expiration Time is at or before `now`                            |
-| `not-yet-valid`    | Not Before is after `now`                                        |
-| `issued-in-future` | Issued At is more than `skewMs` (default 10 minutes) after `now` |
-| `signature`        | The address did not sign the message                             |
-| `unavailable`      | The chain check could not finish; the sign-in can be retried     |
+| `reason`           | Meaning                                                                         |
+| ------------------ | ------------------------------------------------------------------------------- |
+| `malformed`        | Not a well formed EIP-4361 message                                              |
+| `domain`           | The domain is not one of `domain` (compared ignoring case)                      |
+| `uri`              | The URI is not one of `uri` (compared after normalising)                        |
+| `chain`            | The chain id is not in `chainId`                                                |
+| `nonce`            | The nonce is not `nonce`, or `nonce` was given empty                            |
+| `expired`          | Expiration Time is at or before `now`, or Issued At is more than `maxAgeMs` ago |
+| `not-yet-valid`    | Not Before is after `now`                                                       |
+| `issued-in-future` | Issued At is more than `skewMs` (default 10 minutes) after `now`                |
+| `signature`        | The address did not sign the message                                            |
+| `unavailable`      | The chain check could not finish; the sign-in can be retried                    |
 
 The two halves work on their own too:
 
@@ -134,9 +134,11 @@ const check = checkSiwe(fields, {
 
 `uri` is one URI or a list. Both the message's URI and each allowed one are normalised before they are compared: the scheme and host are lowercased, a default port (80 for http, 443 for https) and a trailing slash are dropped. So `https://Example.com:443/login/` matches `https://example.com/login`, while another port, scheme or path does not. A URI with no host, such as a URN, is compared as written.
 
-`parseSiwe` uses viem's `parseSiweMessage` and returns `null` when a required field (address, domain, URI, version 1, chain id, nonce, Issued At) is missing or a date is not an RFC 3339 date-time. `checkSiwe` leaves `nonce`, `uri` and `chainId` unchecked when they are not given; `now` takes a `Date` or milliseconds and defaults to the current time.
+`parseSiwe` uses viem's `parseSiweMessage` and returns `null` when a required field (address, domain, URI, version 1, chain id, nonce, Issued At) is missing or a date is not an RFC 3339 date-time. `checkSiwe` leaves `nonce`, `uri` and `chainId` unchecked when they are left out; `now` takes a `Date` or milliseconds and defaults to the current time.
 
-Freshness comes from the nonce. Issue one per sign-in on the server, store it, and pass it here; then delete it so the same message cannot sign in twice.
+Freshness comes from the nonce. Issue one per sign-in on the server, store it, and pass it here; then delete it so the same message cannot sign in twice. A `nonce` that is there but `undefined` or empty fails with `nonce`: that is what `takeNonce` returns for a session with no nonce, and skipping the check then would accept any message the wallet ever signed for the domain. Leave the option out only when the route checks the nonce itself.
+
+`maxAgeMs` caps how long after its Issued At a message can be used (`maxAgeMs: 10 * 60_000` for ten minutes), and an older one fails with `expired`. The message's own Expiration Time is written by the wallet's side, so it is not a limit the server chose.
 
 ## Related
 

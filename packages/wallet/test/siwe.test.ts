@@ -137,6 +137,34 @@ describe("checkSiwe", () => {
     });
   });
 
+  it("fails a nonce given as undefined or empty, where a lookup found none, and skips only an omitted one", () => {
+    const { nonce: _nonce, ...withoutNonce } = base;
+    expect(checkSiwe(fields(), withoutNonce)).toEqual({ ok: true });
+    expect(checkSiwe(fields(), { ...base, nonce: undefined })).toEqual({
+      ok: false,
+      reason: "nonce",
+    });
+    expect(checkSiwe(fields(), { ...base, nonce: "" })).toEqual({
+      ok: false,
+      reason: "nonce",
+    });
+  });
+
+  it("fails a message older than maxAgeMs, whatever expiry it names", () => {
+    const old = fields({
+      issuedAt: new Date("2026-11-20T11:00:00Z"),
+      expirationTime: new Date("2027-11-20T12:00:00Z"),
+    });
+    expect(checkSiwe(old, base)).toEqual({ ok: true });
+    expect(checkSiwe(old, { ...base, maxAgeMs: 30 * 60_000 })).toEqual({
+      ok: false,
+      reason: "expired",
+    });
+    expect(checkSiwe(old, { ...base, maxAgeMs: 2 * 3600_000 })).toEqual({
+      ok: true,
+    });
+  });
+
   it("takes a list of URIs, so the www and bare hosts can both sign in", () => {
     const uri = ["https://www.example.com/login", "https://example.com/login"];
     expect(checkSiwe(fields(), { ...base, uri })).toEqual({ ok: true });

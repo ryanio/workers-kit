@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.0 (2026-11-29)
+
+- `checkSiwe` and `verifySiwe` fail with `nonce` when the `nonce` option is given as `undefined` or an empty string. Before, `nonce: await takeNonce(session)` skipped the check whenever the lookup found nothing, so a session with no issued nonce accepted any message the wallet had signed for the domain. Leaving the option out still skips the check.
+- `maxAgeMs` on `checkSiwe` and `verifySiwe` refuses a message used longer than that after its Issued At, with `expired`.
+
 ## 0.3.1 (2026-11-23)
 
 - `viem` is an optional peer, so an app that imports only `workers-wallet/address` does not get viem and its dependencies in its lockfile. An app that checks signatures installs viem itself, as the README already says.
