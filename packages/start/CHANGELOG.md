@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.39.1 (2026-11-29)
+
+- `oneLine(text)` in `workers-start/mail` writes each line break, with the spaces around it, as one space and trims the ends. It is for a subject, a display name or a header value built from what someone typed, which `checkMessage` refuses when it holds a line break.
+
 ## 0.39.0 (2026-11-29)
 
 Hardening from a security review. Three of these refuse input that used to pass.

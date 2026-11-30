@@ -6,6 +6,7 @@ import {
   escapeText,
   MailError,
   type MailMessage,
+  oneLine,
   parseSendingEvent,
   readInbound,
   recordingMailer,
@@ -278,6 +279,21 @@ describe("parseSendingEvent", () => {
       parseSendingEvent(event("cf.email.sending.message.delivered", {})),
     ).toBeNull();
     expect(parseSendingEvent("nope")).toBeNull();
+  });
+});
+
+describe("oneLine", () => {
+  it("writes each line break, with the spaces around it, as one space", () => {
+    expect(oneLine("  Lake House \r\n\r\n  Bcc: x@example.com\n")).toBe(
+      "Lake House Bcc: x@example.com",
+    );
+    expect(oneLine("Two  spaces stay")).toBe("Two  spaces stay");
+  });
+
+  it("makes a subject with a line break one the mailer sends", async () => {
+    const mailer = recordingMailer();
+    await mailer.send({ ...message, subject: oneLine("Ready:\nLake House") });
+    expect(mailer.sent[0]?.subject).toBe("Ready: Lake House");
   });
 });
 

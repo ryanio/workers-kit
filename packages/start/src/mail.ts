@@ -421,6 +421,17 @@ export function recordingMailer(): Mailer & { sent: MailMessage[] } {
 }
 
 /**
+ * Text on one line, for a subject, a display name or a header value built
+ * from what someone typed: each line break, with the spaces around it,
+ * becomes one space, and the ends are trimmed. `checkMessage` refuses a line
+ * break in those places, so a title pasted with one would otherwise stop the
+ * whole message.
+ */
+export function oneLine(text: string): string {
+  return text.replace(/\s*[\r\n]+\s*/g, " ").trim();
+}
+
+/**
  * Escapes text for an HTML body or attribute: `& < > " '`. For a text node
  * that will never sit in an attribute, `escapeText` leaves quotes alone.
  */
