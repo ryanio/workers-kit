@@ -39,7 +39,7 @@ A repo with no package.json can run `npx doc-refs`.
 Three kinds of reference, the ones it can resolve without guessing:
 
 1. Relative markdown links, resolved from the doc's own folder.
-2. Inline backticked paths such as `apps/api/src/x.ts`. A token counts as a path only when its first segment is a real top-level entry of the repo or of the doc's folder, so `users/{uid}/meals` or `owner/repo` are never read as paths. A `:12` line suffix is dropped, and a module specifier (`x.js` for `x.ts`, or no extension) resolves the way an import does.
+2. Inline backticked paths such as `apps/api/src/x.ts`. A token counts as a path only when its first segment is a real top-level entry of the repo or of the doc's folder, so `users/{uid}/meals` or `owner/repo` are never read as paths. A `:12` line suffix is dropped, and a module specifier (`x.js` for `x.ts`, or no extension) resolves the way an import does. A whole `(name)` segment between slashes is a route group and counts as part of the path (`app/(pages)/help/page.tsx`); any other parenthesis makes the token not a path.
 3. `/slash` names in command and skill docs, which must be a command file, a skill folder or a Claude Code built-in.
 
 "Exists" means tracked by git, so a local run and CI agree. A path covered by a `.gitignore` passes, since it names a runtime or generated file; that holds for a path resolved from the doc's folder too, so a nested `.gitignore` counts. Fenced code blocks, placeholders (`...`, `YYYY`, `NNNN`, `<name>`) and records (`*-log.md`, `log/`, `plans/archived/`, `plans/done/`) are skipped.

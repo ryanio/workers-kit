@@ -217,6 +217,9 @@ const LINK_RE = /\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+"[^"]*")?\s*\)/g;
 const SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i;
 const TICK_RE = /`([^`\n]+)`/g;
 const NOT_LITERAL = /[\s<>${}()?|@:,!"'`\\*…[\]=;&%~^]/;
+// A whole `(name)` segment between slashes is a route group (`src/app/(pages)/x`),
+// part of a real path rather than a call or an aside.
+const ROUTE_GROUP_RE = /\/\([a-z0-9-]+\)(?=\/)/g;
 const LINE_SUFFIX_RE = /:\d+(?:-\d+)?$/;
 const TRAILING_SLASH_RE = /\/+$/;
 const LEADING_DOT_RE = /^\.\//;
@@ -344,7 +347,7 @@ export function check({
           .replace(LEADING_DOT_RE, "");
         if (
           !token.includes("/") ||
-          NOT_LITERAL.test(token) ||
+          NOT_LITERAL.test(token.replace(ROUTE_GROUP_RE, "/")) ||
           PLACEHOLDER_RE.test(token) ||
           token.startsWith("/")
         ) {

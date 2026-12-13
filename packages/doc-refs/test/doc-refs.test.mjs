@@ -85,6 +85,21 @@ test("line-number suffixes and module specifiers resolve", () => {
   assert.deepEqual(run({ "AGENTS.md": doc }), []);
 });
 
+test("a route-group segment is part of a path, a call or an aside is not", () => {
+  const files = [...FILES, "apps/api/src/app/(pages)/help/page.tsx"];
+  const { has } = trackedTree(files);
+  const docs = {
+    "AGENTS.md":
+      "`apps/api/src/app/(pages)/help/page.tsx` `apps/api/src/app/(pages)/pro/page.tsx` `apps/api/check(x)` `apps/api (the worker)/x`",
+  };
+  const broken = check({ files, read: (f) => docs[f] ?? "", has }).broken.map(
+    (b) => `${b.doc}:${b.line} ${b.token}`,
+  );
+  assert.deepEqual(broken, [
+    "AGENTS.md:1 apps/api/src/app/(pages)/pro/page.tsx",
+  ]);
+});
+
 test("slash names are checked only in command and skill docs", () => {
   const doc = "`/push` `/sentry` `/code-review` `/gone` `/pricing`";
   assert.deepEqual(
