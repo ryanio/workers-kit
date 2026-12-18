@@ -21,7 +21,7 @@ Read the package's AGENTS.md before changing it. This file has what every packag
 - `scripts/check-package-list.mjs`: fails when a package is missing from the list at the top of this file or, once public, from the root README package list and install lines.
 - `scripts/check-peer-ranges.mjs`: fails when a peer range spans more than one line of a library (the current-major rule below).
 - `scripts/check-consumers.mjs`: derives each package's consumer list from the apps beside this checkout and fails when a package's AGENTS.md leaves one out. `--write` updates the lines. It finds no apps in CI, so it only really checks on a machine that has them.
-- `.github/workflows/ci.yml`: the gate on Node 22 and 24. `.github/workflows/release.yml`: publishes each package whose version is new.
+- `.github/workflows/ci.yml`: the gate on Node 22, 24 and 26. `.github/workflows/release.yml`: publishes each package whose version is new.
 
 ## Rules
 
