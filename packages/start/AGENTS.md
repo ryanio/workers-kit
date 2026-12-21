@@ -28,7 +28,7 @@
 
 ## Rules
 
-- Consumers: 123shoot, calvin, coral, flock, glyphbots, guild, gwei, musegod, ryanio-site, sitewise, terrakin and wompworld (all in `~/dev`). Before adding a feature, search them for hand-rolled versions of it; after a release, move them onto it. The README's "What is in it" table lists every entry point and must stay current.
+- Consumers: 123shoot, calvin, coral, flock, glyphbots, guild, gwei, musegod, ryanio-site, terrakin and wompworld (all in `~/dev`). Before adding a feature, search them for hand-rolled versions of it; after a release, move them onto it. The README's "What is in it" table lists every entry point and must stay current.
 - No runtime dependencies, and no import of a third-party SDK: `sentry.ts` returns plain options, `mail.ts` takes the binding or uses `fetch`. Only `check-bundle*` may import `node:` modules; every other entry point runs in workerd and the browser.
 - Two optional peers, `@sentry/core` 11 (types only, for `sentry.ts`) and `react` 19 (for `react.ts`). The root entry (`src/index.ts`) leaves out every module whose declarations name a peer, the DOM (`local-time.ts`) or Node, so an app without them can import it; `test/package.test.ts` checks the peers.
 - Nothing imports `cloudflare:workers` statically. `src/workers.ts` imports it through a variable specifier.

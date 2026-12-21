@@ -14,7 +14,7 @@
 
 ## Rules
 
-- Consumers: 123shoot (all in `~/dev`). Before adding a feature, search the apps with Hono APIs (coral, guild, sitewise) for hand-rolled versions of it; after a release, move them onto it.
+- Consumers: 123shoot (all in `~/dev`). Before adding a feature, search the apps with Hono APIs (coral, guild) for hand-rolled versions of it; after a release, move them onto it.
 - Peer dependencies only: `hono`, `@hono/zod-openapi`, `zod`, and `workers-start` for `workers-api/access`. No runtime dependencies of its own.
 - The types emitter must not need the TypeScript compiler: TypeScript 7 has no JavaScript API. It covers the JSON Schema Zod emits; a new schema form gets a case in `test/spec.test.ts`.
 - The problem shape is the API contract every consumer's clients read. Changing a field name, a default `code` or a status is a breaking change and a major version.
