@@ -14,6 +14,7 @@ import {
   isBrowserNoise,
   isLocalEvent,
   LOCAL_URL,
+  redactUrls,
   SENTRY_DATA_COLLECTION,
   sentryConnectSource,
   sentryReportUri,
@@ -373,5 +374,186 @@ describe("sentryReportUri and sentryConnectSource", () => {
       expect(sentryReportUri(dsn)).toBeUndefined();
       expect(sentryConnectSource(dsn)).toBeUndefined();
     }
+  });
+});
+
+/** Fake keys in the shapes providers issue: mixed case, with `-` and `_`, no digit, hex, lower case. */
+const FAKE_KEYS = [
+  "aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY",
+  "Zq8_xT-4mWc2RvK7nLpY0sHd9GfJ3bQe",
+  "qWzRtXvBnMkLpHgFdSaQeYuIoPzXcVbN",
+  "0123456789abcdef0123456789abcdef",
+  "k3j9x7q2w5m8z1p4r6t0y3n5",
+];
+const [KEY = ""] = FAKE_KEYS;
+
+describe("redactUrls", () => {
+  it("removes a key from a versioned path and keeps the host and the rest", () => {
+    for (const key of FAKE_KEYS) {
+      expect(redactUrls(`https://eth.rpc.example/v2/${key}`), key).toBe(
+        "https://eth.rpc.example/v2/[redacted]",
+      );
+      expect(
+        redactUrls(`POST https://rpc.example/nft/v3/${key}/getNFTs?owner=0x1.`),
+      ).toBe("POST https://rpc.example/nft/v3/[redacted]/getNFTs?owner=0x1.");
+    }
+  });
+
+  it("removes secrets from queries, fragments, other paths and user info", () => {
+    for (const [url, cleaned] of [
+      [
+        `https://a.example/x?chain=1&api_key=${KEY}&page=2`,
+        "https://a.example/x?chain=1&api_key=[redacted]&page=2",
+      ],
+      [
+        `https://a.example/x?apikey=${KEY}`,
+        "https://a.example/x?apikey=[redacted]",
+      ],
+      [`https://a.example/x?key=${KEY}`, "https://a.example/x?key=[redacted]"],
+      [
+        `https://a.example/cb#access_token=${KEY}&state=1`,
+        "https://a.example/cb#access_token=[redacted]&state=1",
+      ],
+      [
+        `https://a.example/api/webhooks/123456/${KEY}`,
+        "https://a.example/api/webhooks/123456/[redacted]",
+      ],
+      [
+        "https://api.telegram.org/bot123456:short-token/getMe",
+        "https://api.telegram.org/bot123456:[redacted]/getMe",
+      ],
+      [
+        `https://a.example/?rpc=https%3A%2F%2Frpc.example%2Fv2%2F${KEY}`,
+        "https://a.example/?rpc=https%3A%2F%2Frpc.example%2Fv2%2F[redacted]",
+      ],
+      [
+        `https://a.example/go?to=https://b.example/x?key=${KEY}`,
+        "https://a.example/go?to=https://b.example/x?key=[redacted]",
+      ],
+      [
+        "postgres://app:hunter2@db.example:5432/main",
+        "postgres://[redacted]@db.example:5432/main",
+      ],
+    ] as const) {
+      expect(redactUrls(url), url).toBe(cleaned);
+    }
+  });
+
+  it("leaves ordinary URLs and text as they were", () => {
+    for (const text of [
+      "https://example.com/",
+      "https://example.com/bot/888/generate?tab=art&page=2#details",
+      "https://example.com/blog/how-we-built-the-museum-crossover-in-2026",
+      "https://api.example/v1/get-token-balances-for-owner",
+      "https://api.example/v1/getErc20TokenBalancesForOwner",
+      "https://api.example/v2/collection/glyphbots/nfts?limit=50&next=2",
+      "https://api.example/v1/0x00a839de7922491683f547a67795204763ff8237",
+      "https://api.example/v1/123e4567-e89b-42d3-a456-426614174000",
+      "https://example.com/tx/0x9fc76417374aa880d4449a1f7f31ec597f00b1f6f3dd2d66f4c9c6c445836d8b",
+      "https://example.com/commit/0123456789abcdef0123456789abcdef01234567",
+      "https://ipfs.example/ipfs/QmYwAPJzv5CZsnA625s3Xf2nemtYgPpHdWEz79ojWWU7bX/1.png",
+      "https://example.com/assets/index-Dk3jF9aB.js",
+      "https://example.com/x?token=[Filtered]&tokenId=42",
+      `no url here, only ${KEY}`,
+    ]) {
+      expect(redactUrls(text), text).toBe(text);
+    }
+  });
+});
+
+describe("secrets in URLs under workerSentryOptions", () => {
+  const url = `https://rpc.example/v2/${KEY}`;
+  const clean = "https://rpc.example/v2/[redacted]";
+
+  it("removes them from every part of an event, and what the app's beforeSend adds", () => {
+    const { beforeSend } = workerSentryOptions(
+      { SENTRY_DSN: DSN },
+      { beforeSend: (event) => ({ ...event, tags: { upstream: url } }) },
+    );
+    const crumb = {
+      type: "http",
+      category: "fetch",
+      data: { method: "POST", url, status_code: 429 },
+    };
+    const sent = beforeSend(
+      {
+        type: undefined,
+        message: `call to ${url} failed`,
+        logentry: { message: url, params: [url] },
+        exception: { values: [{ type: "Error", value: `429 from ${url}` }] },
+        breadcrumbs: [crumb, { message: "clicked" }],
+        request: {
+          url: `https://example.com/go?key=${KEY}`,
+          query_string: `key=${KEY}&page=2`,
+          headers: { referer: url },
+        },
+        extra: { nested: { list: [url] }, count: 3 },
+      },
+      {},
+    );
+    expect(sent).toEqual({
+      type: undefined,
+      message: `call to ${clean} failed`,
+      logentry: { message: clean, params: [clean] },
+      exception: { values: [{ type: "Error", value: `429 from ${clean}` }] },
+      breadcrumbs: [
+        { ...crumb, data: { ...crumb.data, url: clean } },
+        { message: "clicked" },
+      ],
+      request: {
+        url: "https://example.com/go?key=[redacted]",
+        query_string: "key=[redacted]&page=2",
+        headers: { referer: clean },
+      },
+      extra: { nested: { list: [clean] }, count: 3 },
+      tags: { upstream: clean },
+    });
+    // The breadcrumb is still held by the scope, for the next event.
+    expect(crumb.data.url).toBe(url);
+  });
+
+  it("removes them from a span's name and attributes, after the app's own hook", () => {
+    const span = {
+      trace_id: "0123456789abcdef0123456789abcdef",
+      span_id: "0123456789abcdef",
+      name: `POST ${url}`,
+      start_timestamp: 1,
+      status: "ok" as const,
+      is_segment: false,
+      attributes: {
+        "url.full": `${url}?key=${KEY}&page=2`,
+        "url.path": `/v2/${KEY}`,
+        "url.query": `key=${KEY}&page=2`,
+        "url.domain": "rpc.example",
+        "http.response.status_code": 200,
+      },
+    };
+    const expected = {
+      ...span,
+      name: `POST ${clean}`,
+      attributes: {
+        "url.full": `${clean}?key=[redacted]&page=2`,
+        "url.path": "/v2/[redacted]",
+        "url.query": "key=[redacted]&page=2",
+        "url.domain": "rpc.example",
+        "http.response.status_code": 200,
+      },
+    };
+    expect(
+      workerSentryOptions({ SENTRY_DSN: DSN }).beforeSendSpan(span),
+    ).toEqual(expected);
+    const { beforeSendSpan } = workerSentryOptions(
+      { SENTRY_DSN: DSN },
+      {
+        beforeSendSpan: (s) => ({
+          ...s,
+          attributes: { ...s.attributes, "app.upstream": url },
+        }),
+      },
+    );
+    expect(beforeSendSpan(span)).toEqual({
+      ...expected,
+      attributes: { ...expected.attributes, "app.upstream": clean },
+    });
   });
 });

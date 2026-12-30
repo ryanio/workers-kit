@@ -15,7 +15,7 @@
 - `src/google.ts`: Google service account tokens, GA4 Data API and Search Console calls.
 - `src/sentry.ts`: Sentry options and filters, with no SDK import. `src/mail.ts`: the mailers over Email Sending and Resend.
 - `src/rate-limit.ts`: the rate limiting binding with hashed keys and the 429 answer.
-- `src/http.ts`: `fetchJson` and `withRetry`. `src/security.ts`, `src/cors.ts`: response headers. `src/body.ts`: capped request bodies. `src/webhooks.ts`: webhook signatures. `src/log.ts`: structured logging. `src/discord.ts`, `src/x.ts`: API clients on `http.ts`.
+- `src/http.ts`: `fetchJson` and `withRetry`. `src/security.ts`, `src/cors.ts`: response headers. `src/body.ts`: capped request bodies. `src/webhooks.ts`: webhook signatures. `src/log.ts`: structured logging. `src/redact.ts` (internal): the secret names and the URL redaction that `log.ts` and `sentry.ts` share. `src/discord.ts`, `src/x.ts`: API clients on `http.ts`.
 - `src/bytes.ts`: hex, base64, base64url, digests, HMACs and `timingSafeEqual`. `webhooks.ts` and `tokens.ts` both sign through it; nothing else in `src/` should carry its own encoder.
 - `src/cookies.ts`: cookie strings. `src/tokens.ts`: the signed-value envelope and `sessionCookie`, on `bytes.ts` and `cookies.ts`.
 - `src/format.ts`: counts, plurals, relative times, UTC stamps, money, slugs and wrapping. Pure and locale-free.

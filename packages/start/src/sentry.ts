@@ -27,6 +27,9 @@ import type {
   EventHint,
   Options,
 } from "@sentry/core";
+import { redactPath, redactQuery, redactUrls } from "./redact.js";
+
+export { redactUrls };
 
 /** The part of a Sentry event the filters read. */
 export interface SentryEventLike {
@@ -41,6 +44,8 @@ export type SentryBeforeSend = (
   event: ErrorEvent,
   hint: EventHint,
 ) => ErrorEvent | null | PromiseLike<ErrorEvent | null>;
+/** A `beforeSendSpan` for the spans Sentry 11 streams: the span to send. */
+export type SentryBeforeSendSpan = NonNullable<Options["beforeSendSpan"]>;
 /** One `ignoreSpans` entry: a span name, a pattern, or a filter on name, op and attributes. */
 export type SentryIgnoreSpan = NonNullable<Options["ignoreSpans"]>[number];
 
@@ -123,6 +128,54 @@ function dropWorkerNoise<T extends SentryEventLike>(event: T): T | null {
 /** A `beforeSend` that drops local events and keeps the rest. */
 export function dropLocalEvents<T extends SentryEventLike>(event: T): T | null {
   return isLocalEvent(event) ? null : event;
+}
+
+/** Fields that hold a query string with no URL around it. */
+const QUERY_FIELDS = new Set(["url.query", "http.query", "query_string"]);
+/** Fields whose text is code or an id, never a URL the app called. */
+const SKIPPED_FIELDS = new Set(["stacktrace", "debug_meta", "sdk"]);
+const MAX_DEPTH = 12;
+
+function redactText(text: string, key: string): string {
+  if (QUERY_FIELDS.has(key)) return redactQuery(text);
+  // `url.path`, a relative request and a Referer path carry no host.
+  if (text.startsWith("/") && !/\s/.test(text)) return redactPath(text);
+  return redactUrls(text);
+}
+
+/** `value` with the secrets in its URLs replaced, copied only where something changed. */
+function redactDeep<T>(value: T, key?: string, depth?: number): T;
+function redactDeep(value: unknown, key = "", depth = 0): unknown {
+  if (typeof value === "string") return redactText(value, key);
+  if (typeof value !== "object" || value === null || depth >= MAX_DEPTH)
+    return value;
+  if (Array.isArray(value)) {
+    const items = value.map((item) => redactDeep(item, key, depth + 1));
+    return items.some((item, i) => item !== value[i]) ? items : value;
+  }
+  // A class instance (a Date, an Error) is not plain data to copy.
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) return value;
+  let out: Record<string, unknown> | undefined;
+  for (const [name, item] of Object.entries(value)) {
+    if (SKIPPED_FIELDS.has(name)) continue;
+    const next = redactDeep(item, name, depth + 1);
+    if (next === item) continue;
+    out ??= { ...value };
+    out[name] = next;
+  }
+  return out ?? value;
+}
+
+/** The last `beforeSend` step: secrets out of the URLs in the message, exceptions, breadcrumbs, request, tags and extra. */
+function redactEvent(event: ErrorEvent): ErrorEvent {
+  // Sentry keeps this one's identity for its own bookkeeping.
+  const { sdkProcessingMetadata, ...rest } = event;
+  const cleaned: ErrorEvent = redactDeep(rest);
+  if (cleaned === rest) return event;
+  return sdkProcessingMetadata === undefined
+    ? cleaned
+    : { ...cleaned, sdkProcessingMetadata };
 }
 
 /** Browser wording for a request that never left the device: Chrome, Safari, Firefox. */
@@ -282,7 +335,7 @@ interface CommonOptions {
   environment?: string;
 }
 
-export interface WorkerSentryOptions {
+interface SharedSentryOptions {
   dsn: string | undefined;
   enabled: boolean;
   tracesSampleRate?: number;
@@ -294,20 +347,35 @@ export interface WorkerSentryOptions {
   environment?: string;
 }
 
+export interface WorkerSentryOptions extends SharedSentryOptions {
+  beforeSendSpan: SentryBeforeSendSpan;
+}
+
 /**
  * Options for `withSentry`, `instrumentWorkflowWithSentry` and
  * `instrumentDurableObjectWithSentry`. Reads `SENTRY_DSN` from the env;
  * spread the result and add anything app-specific (integrations, samplers).
+ *
+ * Every event and span leaves with the secrets in its URLs replaced (see
+ * `redactUrls`): the SDK records each outbound `fetch` as a breadcrumb and a
+ * span with the URL as called, and filters only query parameters. That runs
+ * after `beforeSend` and `beforeSendSpan`, so pass those as options here and
+ * not beside the spread, where they would replace it.
  */
 export function workerSentryOptions(
   env: { SENTRY_DSN?: string | undefined },
-  options: CommonOptions = {},
+  options: CommonOptions & {
+    /** Runs before the secrets are taken out of the span's URLs. */
+    beforeSendSpan?: SentryBeforeSendSpan;
+  } = {},
 ): WorkerSentryOptions {
   const dsn = validDsn(options.dsn ?? env.SENTRY_DSN);
   const out: WorkerSentryOptions = {
     dsn,
     enabled: dsn !== undefined,
-    beforeSend: chain(dropWorkerNoise, options.beforeSend),
+    beforeSend: chain(dropWorkerNoise, options.beforeSend, redactEvent),
+    beforeSendSpan: (span) =>
+      redactDeep(options.beforeSendSpan?.(span) ?? span),
     ignoreSpans: [LOCAL_SPANS, ...(options.ignoreSpans ?? [])],
     dataCollection: { ...SENTRY_DATA_COLLECTION, ...options.dataCollection },
   };
@@ -319,7 +387,7 @@ export function workerSentryOptions(
   return out;
 }
 
-export interface BrowserSentryOptions extends WorkerSentryOptions {
+export interface BrowserSentryOptions extends SharedSentryOptions {
   denyUrls: RegExp[];
 }
 

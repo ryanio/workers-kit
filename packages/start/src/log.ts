@@ -7,6 +7,10 @@
  * makes of it.
  */
 
+import { DEFAULT_REDACT, endsWith, matcher, words } from "./redact.js";
+
+export { DEFAULT_REDACT };
+
 export type LogLevel = "debug" | "info" | "warn" | "error";
 
 /** The lowest level a logger writes, or `silent` for none at all. */
@@ -61,27 +65,6 @@ export interface Logger {
   child(fields: LogFields): Logger;
 }
 
-export const DEFAULT_REDACT = [
-  "email",
-  "ip",
-  "ipAddress",
-  "token",
-  "authorization",
-  "password",
-  "secret",
-  "cookie",
-  "apiKey",
-  "privateKey",
-  "secretKey",
-  "secretAccessKey",
-  "jwt",
-  "assertion",
-  "session",
-  "sessionId",
-  "signature",
-  "credential",
-];
-
 const RANK: Record<LogThreshold, number> = {
   debug: 0,
   info: 1,
@@ -91,41 +74,6 @@ const RANK: Record<LogThreshold, number> = {
 };
 
 const MAX_DEPTH = 8;
-
-/**
- * Splits `accessToken`, `x-auth-token` and `IP_ADDRESS` into lowercase words,
- * each without a plural `s`, so `cookies` matches `cookie` and `secrets`
- * matches `secret`.
- */
-function words(key: string): string[] {
-  return key
-    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-    .toLowerCase()
-    .split(/[^a-z0-9]+/)
-    .filter(Boolean)
-    .map((word) =>
-      word.length > 2 && word.endsWith("s") && !word.endsWith("ss")
-        ? word.slice(0, -1)
-        : word,
-    );
-}
-
-function endsWith(parts: string[], pattern: string[]): boolean {
-  return (
-    pattern.length <= parts.length &&
-    pattern.every(
-      (word, i) => parts[parts.length - pattern.length + i] === word,
-    )
-  );
-}
-
-function matcher(entries: string[]): (key: string) => boolean {
-  const patterns = entries.map(words).filter((w) => w.length > 0);
-  return (key) => {
-    const parts = words(key);
-    return patterns.some((p) => endsWith(parts, p));
-  };
-}
 
 type Mask = (value: unknown) => unknown;
 

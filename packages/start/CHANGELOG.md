@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.40.0 (2026-12-30)
+
+- `workerSentryOptions` takes the secrets out of URLs in every event and streamed span. The SDK records each outbound `fetch` as a breadcrumb and a span with the URL as called and filters only query parameters, so a provider that puts its key in the path (`/v2/<key>`) had that key stored in Sentry. The host and the rest of the path stay. It covers messages, exceptions, breadcrumbs, the request, tags, contexts, extra, and span names and attributes, and runs after the app's own hooks.
+- `workerSentryOptions` takes a `beforeSendSpan` option. One placed beside the spread options replaces the redaction of spans, so pass it as an option.
+- `redactUrls(text)` in `workers-start/sentry` is the same rewrite for an app that builds its own hooks.
+
 ## 0.39.1 (2026-11-29)
 
 - `oneLine(text)` in `workers-start/mail` writes each line break, with the spaces around it, as one space and trims the ends. It is for a subject, a display name or a header value built from what someone typed, which `checkMessage` refuses when it holds a line break.
